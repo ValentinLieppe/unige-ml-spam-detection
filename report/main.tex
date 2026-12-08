@@ -1,0 +1,272 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{unigeblue}{HTML}{1F4E79}
+\definecolor{codebg}{HTML}{F7F9FB}
+
+\lstset{
+  language=Python,
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{unigeblue}\bfseries,
+  commentstyle=\color{gray}\itshape,
+  stringstyle=\color{teal!70!black},
+  frame=single,
+  rulecolor=\color{gray!35},
+  breaklines=true,
+  showstringspaces=false
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+% Title Page
+% ---------------------------------------------------------------------------
+\begin{titlepage}
+  \begin{center}
+    \vspace*{0.5cm}
+    \begin{minipage}{0.48\textwidth}
+      \includegraphics[width=0.72\linewidth]{unige_logo_dark.png}
+    \end{minipage}%
+    \begin{minipage}{0.52\textwidth}
+      \begin{flushright}
+        {\Large \textbf{Valentin LIEPPE}}\\[0.15cm]
+        {\large Matricola: 9259351}\\[0.15cm]
+        {\normalsize Università degli Studi di Genova}
+      \end{flushright}
+    \end{minipage}
+
+    \vspace{3.2cm}
+    \HRule \\[0.45cm]
+    {\huge \bfseries MACHINE LEARNING \& DEEP LEARNING \\[0.35cm]}
+    {\Large Project Report — SMS Spam Detection Using Classical Machine Learning and Custom Transformer Encoders \\[0.4cm]}
+    \HRule
+
+    \vspace{2.0cm}
+    \begin{minipage}{0.88\textwidth}
+      \textbf{Abstract.} Unsolicited commercial and fraudulent SMS messages (\emph{spam}) pose persistent security and usability challenges in mobile communications. Using the UCI SMS Spam Collection corpus ($5{,}572$ raw messages; $5{,}169$ unique after deduplication), this report compares two end-to-end Natural Language Processing paradigms under severe class imbalance ($87.4\%$ legitimate \emph{ham} vs.\ $12.6\%$ \emph{spam}): (1) a custom \textbf{Deep Learning Transformer Encoder} operating on frequency-indexed token sequences with learned positional embeddings, and (2) \textbf{Classical Machine Learning classifiers} (\emph{Random Forest}, \emph{RBF-Kernel Support Vector Machine}, and \emph{$k$-Nearest Neighbors}) trained on stemmed and lemmatized \textbf{TF-IDF} representations with $F_1$-optimized cross-validation. On the held-out external test set ($n = 776$), the custom Transformer Encoder achieves \textbf{99.1\% accuracy}, \textbf{100\% spam precision (zero false positives)}, and a \textbf{0.97 spam $F_1$-score}, outperforming the strongest classical baseline (RBF-SVC at 96.3\% accuracy and 0.85 spam $F_1$-score).
+    \end{minipage}
+
+    \vfill
+    {\large Academic Year 2025--2026}
+  \end{center}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ---------------------------------------------------------------------------
+% 1. Introduction
+% ---------------------------------------------------------------------------
+\section{Introduction}
+
+Short Message Service (SMS) spam filtering presents distinct challenges compared to traditional email filtering: messages are brief (typically under 160 characters), rich in informal abbreviations, slang, and non-standard punctuation, and strongly imbalanced toward legitimate personal messages (\emph{ham}). Furthermore, false positives—blocking a genuine personal or transactional SMS—carry a high user cost, requiring classifiers that maintain near-perfect precision on the spam class while maximizing recall.
+
+The objective of this project is to design, tune, and benchmark two complementary text classification pipelines on the benchmark \textbf{UCI SMS Spam Collection} dataset:
+\begin{enumerate}
+  \item \textbf{A sequence-aware Deep Learning approach} built around a lightweight custom \textbf{Transformer Encoder} architecture (\texttt{IEPE} positional embedding + \texttt{TL} multi-head self-attention block) trained end-to-end in TensorFlow/Keras.
+  \item \textbf{A sparse bag-of-words Classical Machine Learning approach} combining linguistic normalization (stopword removal, WordNet lemmatization, and Porter stemming) with \textbf{TF-IDF} vectorization and hyperparameter optimization via 3-fold \texttt{GridSearchCV} across \emph{Random Forest}, \emph{Support Vector Classification (SVC)}, and \emph{$k$-Nearest Neighbors ($k$-NN)}.
+\end{enumerate}
+
+% ---------------------------------------------------------------------------
+% 2. Dataset & Exploratory Data Analysis
+% ---------------------------------------------------------------------------
+\section{Dataset \& Exploratory Data Analysis}
+
+\subsection{Corpus Provenance and Cleaning}
+
+We use the public \textbf{UCI SMS Spam Collection} (\url{https://archive.ics.uci.edu/dataset/228/sms+spam+collection}), originally compiled by Almeida, Hidalgo, and Yamakami (2011) from four primary sources:
+\begin{itemize}
+  \item \textbf{Spam messages ($747$ raw):} $425$ manually extracted from the UK consumer forum \emph{Grumbletext} and $322$ from the \emph{SMS Spam Corpus v.0.1 Big}.
+  \item \textbf{Ham messages ($4{,}825$--$4{,}827$ raw):} $3{,}375$ randomly sampled Singaporean English messages from the \emph{NUS SMS Corpus}, $450$ from Caroline Tagg's PhD thesis corpus, and $1{,}002$ from the \emph{SMS Spam Corpus v.0.1 Big}.
+\end{itemize}
+
+Inspection of the raw tab-separated dataset ($5{,}572$ parsed records) confirms \textbf{zero missing values}, but reveals \textbf{403 exact duplicate entries} (repeated template messages and forwarded alerts). Removing duplicates yields a clean corpus of \textbf{5,169 unique SMS messages}: \textbf{4,516 ham messages (87.4\%)} and \textbf{653 spam messages (12.6\%)}. Because a trivial majority-class predictor would already achieve $87.4\%$ accuracy while catching zero spam, overall accuracy alone is misleading; class-specific \textbf{Precision}, \textbf{Recall}, and \textbf{$F_1$-score} on the minority spam class serve as our primary evaluation metrics.
+
+\subsection{Structural Length Distributions}
+
+Tokenizing the deduplicated corpus with NLTK reveals a pronounced structural divergence between legitimate and fraudulent SMS messages (Table~\ref{tab:eda_stats} and Figure~\ref{fig:word_dist}).
+
+\begin{table}[H]
+  \centering
+  \caption{Descriptive statistics of character, word, and sentence counts across the deduplicated corpus ($n = 5{,}169$).}
+  \label{tab:eda_stats}
+  \begin{tabular}{llrrrrrrr}
+    \toprule
+    \textbf{Subset} & \textbf{Feature} & \textbf{Mean} & \textbf{Std} & \textbf{Min} & \textbf{25\%} & \textbf{50\%} & \textbf{75\%} & \textbf{Max} \\
+    \midrule
+    \textbf{All ($n=5{,}169$)} & Characters & 79.3 & 58.4 & 2 & 36 & 61 & 119 & 910 \\
+                               & Words      & 18.6 & 13.4 & 1 &  9 & 15 &  26 & 220 \\
+                               & Sentences  &  2.0 &  1.5 & 1 &  1 &  1 &   2 &  38 \\
+    \midrule
+    \textbf{Ham ($n=4{,}516$)} & Characters & 70.9 & 56.7 & 2 & 34 & 53 &  91 & 910 \\
+                               & Words      & 17.3 & 13.6 & 1 &  8 & 13 &  22 & 220 \\
+                               & Sentences  &  1.8 &  1.4 & 1 &  1 &  1 &   2 &  38 \\
+    \midrule
+    \textbf{Spam ($n=653$)}    & Characters & 137.7 & 29.8 & 13 & 132 & 148 & 157 & 223 \\
+                               & Words      &  27.8 &  7.0 &  2 &  25 &  29 &  32 &  46 \\
+                               & Sentences  &   3.0 &  1.5 &  1 &   2 &   3 &   4 &   9 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Spam messages are nearly \textbf{twice as long} on average as genuine messages ($137.7$ vs.\ $70.9$ characters; $27.8$ vs.\ $17.3$ words) and cluster tightly near the classic 160-character single-SMS billing boundary (interquartile range $132$--$157$ characters), as senders maximize promotional density per message. Crucially, the maximum spam length is $46$ words and over $97\%$ of all messages contain fewer than $50$ words, directly motivating a fixed sequence length of $L = 50$ tokens for our neural network.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\linewidth]{word_distribution.png}
+  \caption{Word-count histogram and kernel density estimate for Ham (green) vs.\ Spam (red) messages.}
+  \label{fig:word_dist}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+% 3. Dual Text Preprocessing Pipelines
+% ---------------------------------------------------------------------------
+\section{Dual Text Preprocessing Pipelines}
+
+The cleaned corpus is partitioned into an $85\%$ development set ($4{,}393$ messages) and a $15\%$ held-out external test set ($776$ messages). Because self-attention models and bag-of-words classifiers exploit text structure differently, we branch into two specialized preprocessing pipelines:
+
+\begin{enumerate}
+  \item \textbf{Tokenization \& Padding (Deep Learning Branch):} A Keras \texttt{Tokenizer} builds an integer frequency vocabulary strictly on the training corpus ($n_w \approx 8{,}188$--$9{,}010$ unique tokens) so no test-set vocabulary information leaks into training. Each message is mapped to an ordered sequence of token IDs—preserving sequential word order and punctuation cues—and standardized to length $\texttt{ml} = 50$ via zero-padding for shorter messages and prefix truncation for longer ones. At inference time, the exact fitted tokenizer is reused; unseen out-of-vocabulary (OOV) words are ignored.
+  \item \textbf{Linguistic Normalization \& TF-IDF (Classical ML Branch):} Each SMS is passed through \texttt{transform\_text}, which performs: (i) lowercasing, (ii) word tokenization and removal of non-alphanumeric symbols/punctuation, (iii) English stopword removal (\emph{``the'', ``a'', ``is'', ``in'', ``and'', \dots}), (iv) \textbf{WordNet lemmatization} (reducing inflected forms to dictionary lemmas), and (v) \textbf{Porter stemming} (stripping derivational suffixes, e.g., \emph{running, runners $\to$ run}). Normalized documents are vectorized with \texttt{TfidfVectorizer(max\_features=3000)}, weighting terms by corpus rarity:
+  \[
+    \text{TF-IDF}(t, d) = \text{TF}(t, d) \times \left(\ln \frac{1 + N_{\text{docs}}}{1 + \text{DF}(t)} + 1\right).
+  \]
+\end{enumerate}
+
+% ---------------------------------------------------------------------------
+% 4. Deep Learning Approach: Custom Transformer Encoder
+% ---------------------------------------------------------------------------
+\section{Deep Learning Model: Custom Transformer Encoder}
+
+\subsection{Architecture Design}
+
+Unlike encoder--decoder Transformers used for machine translation, sequence classification requires only the \textbf{Transformer Encoder} stack followed by a pooling and classification head:
+
+\begin{itemize}
+  \item \textbf{Input \& Positional Embedding (\texttt{IEPE}):} Maps each token ID $x_t \in \{0, \dots, n_w - 1\}$ into a dense vector of dimension $e_d = 32$ and adds a learned positional embedding for position $t \in \{0, \dots, 49\}$ so self-attention is order-aware:
+  \[
+    Z^{(0)}_t = E_{\text{token}}(x_t) + E_{\text{pos}}(t) \in \mathbb{R}^{32}.
+  \]
+  \item \textbf{Transformer Layer (\texttt{TL}):} Applies Multi-Head Self-Attention ($h_e = 2$--$4$ heads, key dimension $e_d = 32$) with $10\%$ dropout, residual connection, and Layer Normalization ($\epsilon = 10^{-6}$), followed by a two-layer position-wise Feed-Forward Network ($\text{Dense}(h_u = 32, \text{ReLU}) \to \text{Dense}(32)$), $10\%$ dropout, and a second residual Layer Normalization.
+  \item \textbf{Classification Head:} Aggregates contextual token representations via \texttt{GlobalAveragePooling1D}, applies \texttt{Dropout(0.1)} $\to$ \texttt{Dense(20, ReLU)} $\to$ \texttt{Dropout(0.1)}, and outputs class probabilities $(\hat{p}_{\text{ham}}, \hat{p}_{\text{spam}})$ through a 2-unit \texttt{Softmax} layer.
+\end{itemize}
+
+\begin{lstlisting}
+i    = layers.Input(shape=(ml,))
+x    = IEPE(ml=50, nw=nw, ed=32)(i)
+x    = TL(he=2, ed=32, hu=32, dr=0.1)(x)
+x    = layers.GlobalAveragePooling1D()(x)
+x    = layers.Dropout(0.1)(x)
+x    = layers.Dense(20, activation="relu")(x)
+x    = layers.Dropout(0.1)(x)
+o    = layers.Dense(2, activation="softmax")(x)
+\end{lstlisting}
+
+\subsection{Training Dynamics and External Test Performance}
+
+The development split is further divided into $80\%$ training ($3{,}514$ messages) and $20\%$ validation ($879$ messages). The network is optimized with \texttt{Adam} and \texttt{sparse\_categorical\_crossentropy} (`batch_size = 32`, `epochs = 10`) using \texttt{EarlyStopping(restore\_best\_weights=True)}. Validation accuracy reaches $98.07\%$ after Epoch 1 and peaks at \textbf{99.32\%} (validation loss $0.0394$) at Epoch 6, whose weights are restored automatically.
+
+On the held-out external test set ($n = 776$: $672$ ham, $104$ spam), the Transformer achieves **99.1\% overall accuracy** ($769/776$), classifying \textbf{all 672 legitimate messages without a single false positive} ($100\%$ spam precision) while detecting $97/104$ spam messages ($93.3\%$ recall, $0.97$ spam $F_1$-score).
+
+% ---------------------------------------------------------------------------
+% 5. Classical Machine Learning Baselines & Comparative Evaluation
+% ---------------------------------------------------------------------------
+\section{Classical Machine Learning Baselines \& Comparison}
+
+On the 3,000-dimensional TF-IDF feature matrix, we tune three classical classifiers via 3-fold \texttt{GridSearchCV} maximizing the minority-class \textbf{$F_1$-score}:
+\begin{itemize}
+  \item \textbf{Random Forest:} \texttt{n\_estimators} $\in \{200, 300\}$ with square-root feature subsampling (\texttt{best\_params}: $300$ trees). Achieves very high spam precision ($98.6\%$, only $1$ false positive) but conservative recall ($70.2\%$, missing $31$ spam messages), yielding $F_{1,\text{spam}} = 0.82$.
+  \item \textbf{Support Vector Classifier (RBF Kernel):} Logarithmic grid over $C, \gamma \in [10^{-4}, 10^3]$. Provides the strongest decision boundary among classical models, catching $83/104$ spam messages ($79.8\%$ recall, $91.2\%$ precision) for $F_{1,\text{spam}} = 0.85$ and $96.3\%$ accuracy.
+  \item \textbf{$k$-Nearest Neighbors ($k$-NN):} Tested over $k \in \{1, 3, 5, 7, 9\}$. Standard Euclidean distance performs poorly in sparse 3,000-D TF-IDF space due to the curse of dimensionality ($F_{1,\text{spam}} = 0.60$, $49$ missed spam messages). Switching to \textbf{cosine distance} ($k = 1$) aligns neighborhood search with TF-IDF angular similarity, boosting spam $F_1$ from $0.60$ to $0.75$ and cutting false positives from $23$ to $8$.
+\end{itemize}
+
+\begin{table}[H]
+  \centering
+  \caption{External test set comparison across all evaluated models ($n = 776$: $672$ Ham, $104$ Spam).}
+  \label{tab:model_comparison}
+  \begin{tabular}{llccccc}
+    \toprule
+    \textbf{Model} & \textbf{Representation} & \textbf{Accuracy} & \textbf{Ham $F_1$} & \textbf{Spam Prec.} & \textbf{Spam Rec.} & \textbf{Spam $F_1$} \\
+    \midrule
+    \textbf{Transformer Encoder (DL)} & Token IDs ($L=50$) & \textbf{0.991} & \textbf{0.995} & \textbf{1.000} & \textbf{0.933} & \textbf{0.965} \\
+    SVC (RBF Kernel)                  & Stemmed TF-IDF     & 0.963 & 0.979 & 0.912 & 0.798 & 0.851 \\
+    Random Forest                     & Stemmed TF-IDF     & 0.959 & 0.977 & 0.986 & 0.702 & 0.820 \\
+    $k$-NN (Cosine, $k=1$)            & Stemmed TF-IDF     & 0.942 & 0.967 & 0.892 & 0.641 & 0.746 \\
+    $k$-NN (Euclidean)                & Stemmed TF-IDF     & 0.907 & 0.947 & 0.705 & 0.529 & 0.604 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{model_comparison.png}
+  \caption{Overall accuracy, class $F_1$-scores, and minority-class precision--recall trade-offs on the external test set.}
+  \label{fig:model_comp}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.46\linewidth}
+    \centering
+    \includegraphics[width=0.88\linewidth]{cm_transformer.png}
+    \caption{Transformer Encoder ($0$ FP, $7$ FN)}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.46\linewidth}
+    \centering
+    \includegraphics[width=0.88\linewidth]{cm_svc.png}
+    \caption{RBF-SVC ($8$ FP, $21$ FN)}
+  \end{subfigure}
+
+  \vspace{0.35cm}
+  \begin{subfigure}[b]{0.46\linewidth}
+    \centering
+    \includegraphics[width=0.88\linewidth]{cm_random_forest.png}
+    \caption{Random Forest ($1$ FP, $31$ FN)}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.46\linewidth}
+    \centering
+    \includegraphics[width=0.88\linewidth]{cm_kneighbors_cosine.png}
+    \caption{Cosine $k$-NN ($8$ FP, $37$ FN)}
+  \end{subfigure}
+  \caption{Confusion matrices on the held-out external test set ($0 = \text{Ham}$, $1 = \text{Spam}$).}
+  \label{fig:confusion_matrices}
+\end{figure}
+
+\textbf{Discussion.} The custom Transformer Encoder reduces total test errors by \textbf{76\%} relative to the best classical classifier ($7$ errors vs.\ $29$ for RBF-SVC). Three factors explain this gap: (1) dense learned embeddings capture semantic similarity across informal spelling variants where sparse TF-IDF sees orthogonal dimensions; (2) retaining numeric tokens, call-to-action verbs, and word order allows self-attention to detect phrasal patterns (\emph{``claim your free prize text \dots''}) destroyed by stopword stripping and bag-of-words pooling; and (3) aggressive stemming in classical pipelines must be applied identically at training and inference time to avoid vocabulary mismatch.
+
+% ---------------------------------------------------------------------------
+% 6. Limitations, Future Work & Conclusion
+% ---------------------------------------------------------------------------
+\section{Limitations, Areas for Improvement \& Conclusion}
+
+While the Transformer Encoder achieves $99.1\%$ accuracy on the UCI benchmark, three practical limitations must be addressed before real-world deployment:
+\begin{enumerate}
+  \item \textbf{Temporal \& Domain Shift (2011 Corpus):} Collected over a decade ago, the dataset reflects early-2010s SMS abbreviations and prize-draw scams rather than modern smishing campaigns (e.g., parcel-delivery links, banking 2FA phishing, and URL shorteners). Retraining on contemporary multi-source messaging corpora is essential.
+  \item \textbf{Severe Class Imbalance ($12.6\%$ vs.\ $87.4\%$):} Even our best model still misses $7$ out of $104$ spam messages ($6.7\%$ false-negative rate). Incorporating cost-sensitive class weights, focal loss, or calibrated probability thresholds on the softmax output can trade a minimal margin of precision for higher spam recall.
+  \item \textbf{Word-Level OOV Vulnerability:} Because word-level tokenization ignores words unseen during training—and adversarial spammers deliberately obfuscate words (e.g., \emph{``f.r.e.e''}, leetspeak, or homoglyphs)—replacing word-level IDs with subword tokenization (\emph{Byte-Pair Encoding / WordPiece}) or fine-tuning compact pretrained encoders (e.g., DistilBERT) would substantially improve robustness on unseen vocabulary.
+\end{enumerate}
+
+In conclusion, combining exploratory corpus length analysis with systematic cross-validated benchmarking demonstrates that even a compact, single-block Transformer Encoder ($32$-dimensional embeddings, $50$-token window) decisively outperforms tuned TF-IDF classical classifiers for SMS spam detection, achieving zero false positives on legitimate messages alongside a $0.97$ spam $F_1$-score.
+
+\end{document}
